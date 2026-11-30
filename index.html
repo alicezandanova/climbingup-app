@@ -1,0 +1,846 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ClimbingUp — прототип записи трассы</title>
+<!-- Telegram Mini App SDK. Вне Telegram (в обычном браузере) прототип работает и без него. -->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: #f5f4f0;
+    --card: #ffffff;
+    --ink: #1c1c1a;
+    --muted: #6d6b66;
+    --line: #e2e0d9;
+    --accent: #1f6f5c;
+    --accent-text: #ffffff;
+    --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+    --track: rgba(127, 127, 127, .16);   /* фон переключателей, одинаково читается в светлой и тёмной теме */
+    --dark: #1c1c1a;                     /* фон всплывающих плашек и подсказок */
+  }
+  /* Внутри Telegram используем его кнопку «Назад», свою прячем */
+  body.tg .back { display: none; }
+  body.tg h1 { margin-top: 14px; }
+  /* в тёмной теме обводим тёмные плашки, чтобы они не сливались с фоном */
+  body.dark #toast, body.dark .tip { box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 10px 30px rgba(0,0,0,.5); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button, select, textarea, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  .app { max-width: 440px; margin: 0 auto; min-height: 100vh; padding: 0 16px 140px; }
+
+  header {
+    position: sticky; top: 0; z-index: 5;
+    background: var(--bg);
+    padding: 14px 0 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .brand b { display: block; font-size: 17px; }
+  .tabs { display: flex; background: var(--track); border-radius: 12px; padding: 3px; }
+  .tabs button {
+    border: 0; background: transparent; padding: 8px 12px; border-radius: 9px;
+    font-size: 14px; color: var(--muted); white-space: nowrap;
+  }
+  .tabs button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+  h1 { font-size: 22px; margin: 10px 0 14px; }
+  .back { border: 0; background: none; color: var(--accent); padding: 8px 0; font-weight: 600; }
+  .section { margin: 20px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .hint { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+
+  .btn {
+    border: 1.5px solid var(--line); background: var(--card);
+    border-radius: 14px; padding: 14px 18px; font-weight: 600;
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .btn.ghost { background: transparent; }
+
+  /* Главный экран */
+  .search { display: flex; gap: 8px; margin: 18px 0 14px; }
+  .search input {
+    flex: 1; min-width: 0; font-size: 19px; padding: 13px 14px;
+    border: 1.5px solid var(--line); border-radius: 14px; background: var(--card);
+  }
+  .search input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 14px; }
+  .grid:empty { display: none; }
+  .lineBtn {
+    aspect-ratio: 1; border: 1.5px solid var(--line); background: var(--card); border-radius: 14px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    font-size: 20px; font-weight: 700;
+  }
+  .lineBtn.free { color: var(--muted); font-weight: 600; background: transparent; }
+  .lineBtn.match { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .gymCard {
+    display: flex; flex-direction: column; gap: 2px;
+    background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 14px 16px;
+  }
+  .gymCard span { color: var(--muted); font-size: 14px; }
+  .dots { display: flex; gap: 3px; min-height: 9px; }
+  .dot, .sw { border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(0,0,0,.18); flex: none; }
+  .dot { width: 9px; height: 9px; }
+  .sw { width: 34px; height: 34px; }
+
+  /* Трассы дорожки */
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .routeBtn {
+    display: flex; align-items: center; gap: 14px; width: 100%; text-align: left;
+    border: 1.5px solid var(--line); background: var(--card); border-radius: 14px; padding: 14px;
+  }
+  .rname { font-weight: 600; }
+  .rmeta { color: var(--muted); font-size: 13px; }
+  .grade { margin-left: auto; font-weight: 700; font-size: 18px; white-space: nowrap; }
+  .grade.none { font-size: 13px; font-weight: 500; color: var(--muted); }
+  .addBtn { border-style: dashed; color: var(--accent); justify-content: center; font-weight: 600; }
+
+  /* Запись пролаза */
+  .routeCard {
+    display: flex; align-items: center; gap: 14px; background: var(--card);
+    border-radius: 14px; padding: 14px;
+  }
+  .seg { display: flex; background: var(--track); border-radius: 12px; padding: 3px; }
+  .segBtn { flex: 1; border: 0; background: transparent; padding: 11px; border-radius: 9px; font-weight: 600; color: var(--muted); }
+  .segBtn.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .cmt {
+    width: 100%; font-size: 16px; border: 1.5px solid var(--line); border-radius: 14px;
+    padding: 10px 12px; resize: vertical; background: var(--card); min-height: 64px;
+  }
+  .cmt:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips.tags { margin-top: 8px; }
+  .chip {
+    padding: 8px 12px; border-radius: 999px; border: 1.5px solid var(--line);
+    background: var(--card); font-size: 15px;
+  }
+  .chips.tags .chip { font-size: 13px; padding: 6px 10px; }
+  .chip.on { background: var(--ink); border-color: var(--ink); color: var(--card); }
+  .chip.link { border-style: dashed; color: var(--accent); }
+  .res { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 22px; }
+  .resBtn {
+    border: 1.5px solid var(--line); background: var(--card); border-radius: 16px;
+    padding: 18px 10px; font-size: 19px; font-weight: 700;
+  }
+  .resBtn.send { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .resBtn:disabled { opacity: .35; }
+
+  .palette { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .colorBtn {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 8px 2px; font-size: 12px; background: none;
+    border: 2px solid transparent; border-radius: 12px;
+  }
+  .colorBtn.on { border-color: var(--accent); background: var(--card); }
+  .colorBtn:disabled { opacity: .25; }
+  .colorBtn:disabled .sw { background-image: linear-gradient(135deg, transparent 46%, #555 46%, #555 54%, transparent 54%); }
+
+  /* Тренировки */
+  .period { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .period span { font-size: 14px; color: var(--muted); }
+  .period select {
+    flex: 1; font-size: 15px; padding: 9px 10px; border-radius: 12px;
+    border: 1.5px solid var(--line); background: var(--card);
+  }
+  .chartCard { position: relative; background: var(--card); border-radius: 14px; padding: 14px 12px 12px; margin-top: 12px; }
+  .chartCard h2 { font-size: 15px; margin: 0 4px 10px; }
+  .bars { display: flex; overflow-x: auto; }
+  .bar {
+    flex: 1 1 0; min-width: 30px; border: 0; background: none; padding: 0;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  .bar .plot {
+    height: 130px; width: 100%; border-bottom: 1px solid var(--line);
+    display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+  }
+  .bar .val { font-size: 12px; font-weight: 600; min-height: 16px; margin-bottom: 3px; }
+  .bar .fill { width: 70%; max-width: 28px; background: var(--accent); border-radius: 4px 4px 0 0; opacity: .55; }
+  .bar:hover .fill, .bar.sel .fill { opacity: 1; }
+  .bar .day { font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .bar.sel .day { color: var(--ink); font-weight: 600; }
+  .tip {
+    position: absolute; z-index: 3; min-width: 168px; pointer-events: none;
+    background: var(--dark); color: #fff; border-radius: 10px; padding: 8px 11px;
+    font-size: 13px; line-height: 1.45; box-shadow: 0 6px 18px rgba(0,0,0,.2);
+  }
+  .tip .muted { color: #c9c8c2; }
+  .session { margin-top: 22px; }
+  .session h2 { font-size: 16px; margin: 0 0 4px; }
+  .session h2::first-letter { text-transform: uppercase; }
+  .total { color: var(--muted); margin-bottom: 10px; }
+  .total b { color: var(--ink); font-size: 18px; }
+  .session .list { gap: 3px; }
+  .log { display: flex; gap: 8px; align-items: flex-start; background: var(--card); border-radius: 8px; padding: 5px 6px 5px 10px; font-size: 14px; line-height: 1.3; }
+  .log .sw { width: 12px; height: 12px; margin-top: 3px; }
+  .log .body { flex: 1; min-width: 0; }
+  .log .ltitle { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+  .log .lmeta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  .log .lres { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .log .lres.ok { color: var(--accent); }
+  .log .comment {
+    display: block; width: 100%; text-align: left; margin-top: 3px; font-size: 12px;
+    border: 0; background: var(--bg); border-radius: 6px; padding: 2px 7px; overflow-wrap: anywhere;
+  }
+  .log .del { font-size: 16px; margin-top: -1px; }
+  .linkBtn { border: 0; background: none; color: var(--accent); padding: 4px 0; font-size: 14px; font-weight: 600; }
+  .del { border: 0; background: none; color: var(--muted); font-size: 20px; padding: 0 4px; line-height: 1; }
+  .badge { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--bg); color: var(--muted); margin-left: 4px; vertical-align: 1px; }
+  .badge.ok { background: var(--accent-soft); color: var(--accent); }
+  .empty { color: var(--muted); text-align: center; padding: 28px 0; }
+  .proto { margin-top: 32px; font-size: 12px; color: var(--muted); text-align: center; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: min(408px, calc(100% - 32px)); background: var(--dark); color: #fff;
+    border-radius: 18px; padding: 14px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.25); z-index: 20;
+    display: flex; align-items: center; gap: 12px;
+  }
+  #toast .msg { flex: 1; }
+  #toast .t1 { font-weight: 700; }
+  #toast .t2 { font-size: 14px; color: #cfcfca; margin-top: 2px; }
+  #toast button { border: 0; border-radius: 12px; padding: 10px 14px; font-weight: 600; background: #34342f; color: #fff; }
+
+  #sheet { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: flex-end; justify-content: center; z-index: 30; }
+  #sheet .panel {
+    width: min(440px, 100%); background: var(--card); border-radius: 22px 22px 0 0;
+    padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+  }
+  #sheet h2 { font-size: 18px; margin: 0 0 4px; }
+  #sheet .cmt { margin-top: 12px; min-height: 96px; }
+  #sheet .row { display: flex; gap: 8px; margin-top: 14px; }
+  #sheet .row .btn { flex: 1; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand"><b>ClimbingUp</b></div>
+    <nav class="tabs">
+      <button data-act="tab" data-tab="log" id="tabLog" class="on">Записать</button>
+      <button data-act="tab" data-tab="session" id="tabSession">Тренировки</button>
+    </nav>
+  </header>
+  <main id="view"></main>
+  <p class="proto">Прототип. Данные хранятся только в этом браузере.</p>
+</div>
+
+<div id="toast" hidden></div>
+<div id="sheet" hidden></div>
+
+<script>
+// ---------- Данные ----------
+// Трассы из data/arena-routes.csv (на 30.11.2026)
+const SEED = [
+  { line: 5,  color: 'чёрная',     grade: '5b'  },
+  { line: 6,  color: 'белая',      grade: '5b'  },
+  { line: 7,  color: 'зелёная',    grade: '4c+' },
+  { line: 8,  color: 'салатовая',  grade: '5b'  },
+  { line: 9,  color: 'зелёная',    grade: '4'   },
+  { line: 9,  color: 'красная',    grade: '5b+' },
+  { line: 10, color: 'оранжевая',  grade: '5b'  },
+  { line: 11, color: 'белая',      grade: '5b'  },
+  { line: 11, color: 'красная',    grade: '5b+' },
+  { line: 12, color: 'оранжевая',  grade: '5b'  },
+  { line: 13, color: 'зелёная',    grade: '5c'  },
+  { line: 21, color: 'чёрная',     grade: '5b'  },
+  { line: 23, color: 'красная',    grade: '5c'  },
+  { line: 25, color: 'фиолетовая', grade: '5b'  },
+  { line: 25, color: 'голубая',    grade: ''    },
+  { line: 36, color: 'чёрная',     grade: ''    },
+  { line: 29, color: 'розовая',    grade: '5b+' },
+  { line: 29, color: 'красная',    grade: '5c'  },
+  { line: 43, color: 'зелёная',    grade: '5c'  },
+];
+const LANES = 43; // дорожек в зале «Арена»
+
+// Палитра цветов зала (гипотеза: уточнить, какие цвета зацепов есть в «Арене»)
+const COLORS = {
+  'белая': '#f7f7f4', 'жёлтая': '#f5d33b', 'оранжевая': '#f28c28', 'красная': '#e03a3a',
+  'розовая': '#f27bb5', 'фиолетовая': '#8a4fd1', 'синяя': '#2f6fe0', 'голубая': '#6cc4f0',
+  'салатовая': '#9ad94a', 'зелёная': '#2e9d4f', 'коричневая': '#8b5a2b', 'серая': '#9a9a96',
+  'чёрная': '#222222',
+};
+
+// Французская шкала: 4, 4a, 4a+ … 8c+
+const GRADES = ['4'];
+for (let n = 4; n <= 8; n++) for (const l of 'abc') GRADES.push(n + l, n + l + '+');
+const MAIN_GRADES = GRADES.filter(g => parseInt(g) <= 6);
+
+// Результат: только «пролаз» или «не пролаз»
+const isSent = r => r !== 'fail';                       // старые записи «flash»/«redpoint» тоже считаются пролазом
+const resultLabel = r => isSent(r) ? 'Пролаз' : 'Не пролаз';
+const BELAY = { top: 'верхняя', lead: 'нижняя' };
+const QUICK_TAGS = ['сложный старт', 'срываюсь на ключе', 'на рост', 'категория завышена', 'категория занижена', 'кайфовая'];
+
+// Хранилище: localStorage, а если браузер его запрещает — память до перезагрузки страницы
+const memory = {};
+const store = {
+  get(k, d) {
+    try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return memory[k] ?? d; }
+  },
+  set(k, v) {
+    memory[k] = v;
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* сохраняем только в памяти */ }
+  },
+};
+// ---------- Telegram Mini App ----------
+// Внутри Telegram есть объект Telegram.WebApp с данными пользователя (initData).
+// В обычном браузере его нет или initData пустая — тогда работаем как обычная страница.
+const tg = window.Telegram && window.Telegram.WebApp;
+const inTelegram = !!(tg && tg.initData);
+
+// Цвета берём из темы пользователя Telegram (светлая или тёмная), фирменный зелёный оставляем
+function applyTelegramTheme() {
+  const p = tg.themeParams || {};
+  const set = (name, val) => { if (val) document.documentElement.style.setProperty(name, val); };
+  set('--bg', p.secondary_bg_color || p.bg_color);
+  set('--card', p.section_bg_color || p.bg_color);
+  set('--ink', p.text_color);
+  set('--muted', p.hint_color);
+  if (p.hint_color) set('--line', `color-mix(in srgb, ${p.hint_color} 30%, transparent)`);
+  // в тёмной теме фирменный зелёный светлее, иначе он теряется на тёмном фоне
+  set('--accent', tg.colorScheme === 'dark' ? '#3a9a7e' : '#1f6f5c');
+  document.body.classList.toggle('dark', tg.colorScheme === 'dark');
+  try { tg.setHeaderColor('secondary_bg_color'); tg.setBackgroundColor('secondary_bg_color'); } catch { /* старая версия Telegram */ }
+}
+
+// Короткая вибрация: «select» — при выборе, «success» / «warning» — при сохранении и удалении
+function haptic(kind) {
+  if (!inTelegram || !tg.HapticFeedback) return;
+  try {
+    kind === 'select' ? tg.HapticFeedback.selectionChanged() : tg.HapticFeedback.notificationOccurred(kind);
+  } catch { /* вибрация недоступна */ }
+}
+
+// Подтверждение: в Telegram — его собственное окно, в браузере — обычное
+function askConfirm(text, onYes) {
+  if (inTelegram && tg.showConfirm) tg.showConfirm(text, ok => { if (ok) onYes(); });
+  else if (confirm(text)) onYes();
+}
+
+let added = store.get('cu_added', []);   // трассы, внесённые скалолазами
+let logs  = store.get('cu_logs', []);    // записи пролазов
+
+const keyOf = r => r.line + '|' + r.color;
+const allRoutes = () => [...SEED, ...added];
+const routesOn = line => allRoutes().filter(r => r.line === line);
+const allLines = () => Array.from({ length: LANES }, (_, i) => i + 1);
+const logsOf = k => logs.filter(l => l.key === k);
+const gradeText = g => g || 'без категории';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sw = (color, cls = 'sw') => `<span class="${cls}" style="background-color:${COLORS[color] || '#ccc'}"></span>`;
+const plural = (n, one, few, many) => {
+  const m10 = n % 10, m100 = n % 100;
+  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+};
+
+// Тренировка = все записи за один календарный день
+const dayKey = ts => {
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+};
+const monthKey = ts => dayKey(ts).slice(0, 7);
+const todayLogs = () => logs.filter(l => dayKey(l.ts) === dayKey(Date.now()));
+const sessions = () => {
+  const byDay = new Map();
+  for (const l of logs) {
+    const k = dayKey(l.ts);
+    if (!byDay.has(k)) byDay.set(k, []);
+    byDay.get(k).push(l);
+  }
+  return [...byDay.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+};
+
+// Тестовые пролазы из прошлых версий прототипа (id начинается с «demo») удаляем из истории
+if (logs.some(l => String(l.id).startsWith('demo'))) {
+  logs = logs.filter(l => !String(l.id).startsWith('demo'));
+  store.set('cu_logs', logs);
+}
+
+// ---------- История тренировок, внесённая вручную ----------
+// Каждая запись: [дорожка, цвет, результат, комментарий]. Результат по умолчанию — пролаз. Страховка не указана.
+const HISTORY = []; // в публичной копии личной истории нет
+function historyLogs(date, items) {
+  const [y, m, d] = date.split('-').map(Number);
+  return items.map(([line, color, result = 'sent', comment = ''], i) => {
+    const route = SEED.find(r => r.line === line && r.color === color);
+    return {
+      id: `hist-${date}-${i}`, key: keyOf(route), line, color, grade: route.grade,
+      result, belay: null, comment, ts: new Date(y, m - 1, d, 19, i * 9).getTime(), createdRoute: false,
+    };
+  });
+}
+// каждую тренировку загружаем один раз; если потом удалить запись крестиком, она не вернётся
+{
+  const loaded = new Set(store.get('cu_history_loaded', store.get('cu_history_v1', false) ? ['2026-10-19'] : []));
+  const have = new Set(logs.map(l => l.id));
+  for (const [date, items] of HISTORY) {
+    if (loaded.has(date)) continue;
+    logs.push(...historyLogs(date, items).filter(l => !have.has(l.id)));
+    loaded.add(date);
+  }
+  store.set('cu_logs', logs);
+  store.set('cu_history_loaded', [...loaded]);
+}
+
+// ---------- Состояние ----------
+const state = {
+  view: 'lines',        // lines | routes | result | new | session
+  query: '',
+  line: null,
+  route: null,
+  draft: { color: null, grade: '' },
+  moreGrades: false,
+  belay: store.get('cu_belay', 'top'),  // последняя выбранная страховка запоминается
+  comment: '',                          // комментарий вписывается при выборе трассы
+  period: monthKey(Date.now()),         // фильтр тренировок: по умолчанию текущий месяц
+};
+
+// ---------- Экран «Записать»: поиск дорожки ----------
+function vLines() {
+  return `
+    <div class="search">
+      <input id="q" type="search" inputmode="numeric" pattern="[0-9]*" autocomplete="off"
+             placeholder="Введите номер дорожки" value="${esc(state.query)}" aria-label="Номер дорожки">
+      <button class="btn primary" data-act="goQuery" aria-label="Открыть дорожку">→</button>
+    </div>
+    <div id="lineGrid" class="grid">${lineGrid()}</div>
+    <div class="gymCard"><b>Скалодром «Арена»</b><span>Трассы: трудность</span></div>`;
+}
+
+// Подсказки появляются только когда в поиске что-то введено
+function lineGrid() {
+  const q = state.query;
+  if (!q) return '';
+  const lanes = allLines().filter(n => String(n).startsWith(q));
+  const html = lanes.map(n => {
+    const rs = routesOn(n);
+    return `
+      <button class="lineBtn ${rs.length ? '' : 'free'} ${String(n) === q ? 'match' : ''}" data-act="line" data-line="${n}">
+        ${n}<span class="dots">${rs.map(r => sw(r.color, 'dot')).join('')}</span>
+      </button>`;
+  }).join('');
+  return html || `<p class="empty" style="grid-column:1/-1">Дорожки ${esc(q)} нет. В зале дорожки 1–${LANES}.</p>`;
+}
+
+// ---------- Трассы дорожки ----------
+function vRoutes() {
+  const today = todayLogs();
+  const items = routesOn(state.line).map(r => {
+    const k = keyOf(r);
+    const tries = today.filter(l => l.key === k).length;
+    const sent = logsOf(k).some(l => isSent(l.result));
+    const meta = [
+      sent ? '<span class="badge ok">✓ был пролаз</span>' : '',
+      tries ? `<span class="badge">сегодня: ${tries}</span>` : '',
+    ].join('');
+    return `
+      <button class="routeBtn" data-act="route" data-key="${esc(k)}">
+        ${sw(r.color)}
+        <span><span class="rname">${r.color}</span>${meta ? '<br>' + meta : ''}</span>
+        <span class="grade ${r.grade ? '' : 'none'}">${gradeText(r.grade)}</span>
+      </button>`;
+  }).join('');
+  return `
+    <button class="back" data-act="toLines">← Все дорожки</button>
+    <h1>Дорожка ${state.line}</h1>
+    <div class="list">
+      ${items || '<p class="empty">На этой дорожке пока нет трасс.<br>Вы будете первым!</p>'}
+      <button class="routeBtn addBtn" data-act="new">+ Новая трасса на дорожке ${state.line}</button>
+    </div>`;
+}
+
+// Страховка и комментарий — общий блок для записи пролаза и для новой трассы
+function belayAndComment() {
+  return `
+    <div class="section">Страховка</div>
+    <div class="seg" role="group" aria-label="Страховка">
+      <button class="segBtn ${state.belay === 'top' ? 'on' : ''}" data-act="belay" data-belay="top">Верхняя</button>
+      <button class="segBtn ${state.belay === 'lead' ? 'on' : ''}" data-act="belay" data-belay="lead">Нижняя</button>
+    </div>
+    <div class="section">Комментарий — по желанию</div>
+    <textarea id="cmt" class="cmt" rows="2" placeholder="Например: срываюсь на перехвате">${esc(state.comment)}</textarea>
+    <div class="chips tags">${QUICK_TAGS.map(t => `<button class="chip" data-act="tag" data-tag="${t}">${t}</button>`).join('')}</div>`;
+}
+
+function resultButtons(act, disabled) {
+  return `
+    <div class="res">
+      <button class="resBtn send" data-act="${act}" data-res="sent" ${disabled ? 'disabled' : ''}>Пролаз</button>
+      <button class="resBtn" data-act="${act}" data-res="fail" ${disabled ? 'disabled' : ''}>Не пролаз</button>
+    </div>`;
+}
+
+// ---------- Запись пролаза на существующей трассе ----------
+function vResult() {
+  const r = state.route;
+  return `
+    <button class="back" data-act="backToRoutes">← Дорожка ${r.line}</button>
+    <h1>Как прошло?</h1>
+    <div class="routeCard">
+      ${sw(r.color)}
+      <span class="rname">Дорожка ${r.line} · ${r.color}</span>
+      <span class="grade ${r.grade ? '' : 'none'}">${gradeText(r.grade)}</span>
+    </div>
+    ${belayAndComment()}
+    ${resultButtons('save', false)}
+    <p class="hint">Нажатие на «Пролаз» или «Не пролаз» сразу сохраняет запись.</p>`;
+}
+
+// ---------- Новая трасса ----------
+function vNew() {
+  const used = routesOn(state.line).map(r => r.color);
+  const d = state.draft;
+  const palette = Object.keys(COLORS).map(c => `
+    <button class="colorBtn ${d.color === c ? 'on' : ''}" data-act="color" data-color="${c}"
+            ${used.includes(c) ? 'disabled title="Этот цвет на дорожке уже есть"' : ''}>
+      ${sw(c)}<span>${c}</span>
+    </button>`).join('');
+  const grades = (state.moreGrades ? GRADES : MAIN_GRADES).map(g =>
+    `<button class="chip ${d.grade === g ? 'on' : ''}" data-act="grade" data-grade="${g}">${g}</button>`).join('');
+  return `
+    <button class="back" data-act="backToRoutes">← ${used.length ? 'Дорожка ' + state.line : 'Все дорожки'}</button>
+    <h1>Новая трасса · дорожка ${state.line}</h1>
+
+    <div class="section">Цвет зацепов</div>
+    <div class="palette">${palette}</div>
+    ${used.length ? `<p class="hint">Уже есть на дорожке: ${used.join(', ')}. Их выберите в списке трасс.</p>` : ''}
+
+    <div class="section">Категория</div>
+    <div class="chips">
+      <button class="chip ${d.grade === '' ? 'on' : ''}" data-act="grade" data-grade="">без категории</button>
+      ${grades}
+      <button class="chip link" data-act="moreGrades">${state.moreGrades ? 'скрыть 7–8' : 'ещё 7–8…'}</button>
+    </div>
+
+    ${belayAndComment()}
+    ${resultButtons('saveNew', !d.color)}
+    <p class="hint">${d.color ? 'Нажатие на результат создаёт трассу и сохраняет запись.' : 'Сначала выберите цвет.'}</p>`;
+}
+
+// ---------- Тренировки: фильтр периода и график ----------
+function periodOptions() {
+  const months = new Set([monthKey(Date.now()), ...logs.map(l => monthKey(l.ts))]);
+  const label = k => {
+    const [y, m] = k.split('-').map(Number);
+    const s = new Date(y, m - 1, 1).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(/\s*г\.?$/, '');
+    return s[0].toUpperCase() + s.slice(1) + (k === monthKey(Date.now()) ? ' (текущий)' : '');
+  };
+  return [...months].sort().reverse().map(k => [k, label(k)]).concat([['all', 'Всё время']]);
+}
+const sessionsInPeriod = () => sessions().filter(([k]) => state.period === 'all' || k.startsWith(state.period));
+const passedIn = list => new Set(list.filter(l => isSent(l.result)).map(l => l.key)).size;
+
+function tipHtml(k) {
+  const s = sessions().find(([key]) => key === k);
+  if (!s) return '';
+  const list = s[1];
+  const date = new Date(list[0].ts).toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long' });
+  const p = passedIn(list);
+  const f = list.filter(l => !isSent(l.result)).length;
+  const withBelay = list.filter(l => BELAY[l.belay]);
+  const lead = withBelay.filter(l => l.belay === 'lead').length;
+  return `<b>${date}</b><br>
+    Пролаз: ${p} ${plural(p, 'трасса', 'трассы', 'трасс')}<br>
+    Не пролаз: ${f}
+    ${withBelay.length ? `<br><span class="muted">Нижняя страховка: ${lead} из ${withBelay.length}</span>` : ''}`;
+}
+
+function vChart(list) {
+  const days = list.slice().reverse().map(([k, l]) => ({ k, ts: l[0].ts, passed: passedIn(l) }));
+  if (!days.length) {
+    return `<div class="chartCard"><h2>Пройдено трасс по тренировкам</h2>
+      <p class="empty">В этом периоде тренировок пока нет.</p></div>`;
+  }
+  const max = Math.max(1, ...days.map(d => d.passed));
+  const bars = days.map((d, i) => {
+    const short = new Date(d.ts).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+    // подписываем значение только у максимума и у последней тренировки, остальное — при наведении
+    const showVal = d.passed === max || i === days.length - 1;
+    return `
+      <button class="bar" data-act="day" data-day="${d.k}" aria-label="${short}: пролаз ${d.passed}">
+        <span class="plot">
+          <span class="val">${showVal ? d.passed : ''}</span>
+          <span class="fill" style="height:${Math.max(d.passed / max * 100, 2)}%"></span>
+        </span>
+        <span class="day">${short}</span>
+      </button>`;
+  }).join('');
+  return `
+    <div class="chartCard" id="chartCard">
+      <h2>Пройдено трасс по тренировкам</h2>
+      <div class="bars" id="bars">${bars}</div>
+      <div class="tip" id="tip" hidden></div>
+    </div>`;
+}
+
+function showTip(bar) {
+  const card = document.getElementById('chartCard');
+  const tip = document.getElementById('tip');
+  if (!card || !tip) return;
+  tip.innerHTML = tipHtml(bar.dataset.day);
+  tip.hidden = false;
+  const cr = card.getBoundingClientRect();
+  const fr = bar.querySelector('.fill').getBoundingClientRect();
+  let left = fr.left + fr.width / 2 - cr.left - tip.offsetWidth / 2;
+  left = Math.max(6, Math.min(left, cr.width - tip.offsetWidth - 6));
+  let top = fr.top - cr.top - tip.offsetHeight - 8;
+  if (top < 4) top = 4;
+  tip.style.left = left + 'px';
+  tip.style.top = top + 'px';
+  document.querySelectorAll('.bar').forEach(b => b.classList.toggle('sel', b === bar));
+}
+function hideTip() {
+  const tip = document.getElementById('tip');
+  if (tip) tip.hidden = true;
+  document.querySelectorAll('.bar.sel').forEach(b => b.classList.remove('sel'));
+}
+
+// ---------- Тренировки ----------
+function vSession() {
+  const todayK = dayKey(Date.now());
+  const list = sessionsInPeriod();
+  const options = periodOptions().map(([k, t]) =>
+    `<option value="${k}" ${k === state.period ? 'selected' : ''}>${t}</option>`).join('');
+  const blocks = list.map(([k, l]) => {
+    const date = new Date(l[0].ts).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+    return `
+      <div class="session" id="day-${k}">
+        <h2>${k === todayK ? 'Сегодня · ' : ''}${date}</h2>
+        <div class="total">Записано трасс: <b>${l.length}</b></div>
+        <div class="list">${l.slice().reverse().map(logItem).join('')}</div>
+      </div>`;
+  }).join('');
+  return `
+    <h1>Тренировки</h1>
+    <label class="period"><span>Период</span><select id="period">${options}</select></label>
+    ${vChart(list)}
+    ${blocks}
+    <div class="section">Прототип</div>
+    <button class="btn ghost" data-act="reset">Очистить все данные</button>`;
+}
+
+function logItem(l) {
+  const meta = [BELAY[l.belay] ? BELAY[l.belay] : '', l.createdRoute ? 'новая' : ''].filter(Boolean).join(' · ');
+  return `
+    <div class="log">
+      ${sw(l.color)}
+      <div class="body">
+        <div class="ltitle"><b>${l.line} · ${l.color}</b> ${gradeText(l.grade)}
+          ${meta ? `<span class="lmeta">${meta}</span>` : ''}
+          <span class="lres ${isSent(l.result) ? 'ok' : ''}">${resultLabel(l.result)}</span></div>
+        ${l.comment ? `<button class="comment" data-act="comment" data-id="${l.id}" title="Изменить комментарий">${esc(l.comment)}</button>` : ''}
+      </div>
+      <button class="del" data-act="remove" data-id="${l.id}" aria-label="Удалить запись">×</button>
+    </div>`;
+}
+
+// ---------- Отрисовка ----------
+function render(keepScroll = false) {
+  const views = { lines: vLines, routes: vRoutes, result: vResult, new: vNew, session: vSession };
+  document.getElementById('view').innerHTML = views[state.view]();
+  document.getElementById('tabLog').classList.toggle('on', state.view !== 'session');
+  document.getElementById('tabSession').classList.toggle('on', state.view === 'session');
+  if (!keepScroll) window.scrollTo(0, 0);
+  // на главном экране сразу ставим курсор в поиск, чтобы можно было печатать номер
+  if (state.view === 'lines') document.getElementById('q')?.focus();
+  // кнопка «Назад» Telegram видна только там, где есть куда возвращаться
+  if (inTelegram) ['routes', 'result', 'new'].includes(state.view) ? tg.BackButton.show() : tg.BackButton.hide();
+}
+
+function go(view, patch = {}) { Object.assign(state, patch, { view }); render(); }
+
+// Шаг назад: трасса → дорожка → поиск
+function goBack() {
+  hideToast();
+  if (state.view === 'routes') go('lines', { query: '' });
+  else if (state.view === 'result' || state.view === 'new') {
+    routesOn(state.line).length ? go('routes') : go('lines', { query: '' });
+  }
+}
+
+// ---------- Действия ----------
+function saveLog(route, result, createdRoute) {
+  if (createdRoute) {
+    added.push({ line: route.line, color: route.color, grade: route.grade, createdAt: Date.now() });
+    store.set('cu_added', added);
+  }
+  const log = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    key: keyOf(route), line: route.line, color: route.color, grade: route.grade,
+    result, belay: state.belay, comment: state.comment.trim(), ts: Date.now(), createdRoute,
+  };
+  logs.push(log);
+  store.set('cu_logs', logs);
+  go('lines', { query: '', line: null, route: null, comment: '' });
+  haptic('success');
+  showToast(log);
+}
+
+function removeLog(id) {
+  const log = logs.find(l => l.id === id);
+  if (!log) return;
+  logs = logs.filter(l => l.id !== id);
+  // если трасса была создана этой записью и других записей нет — убираем и трассу
+  if (log.createdRoute && !logs.some(l => l.key === log.key)) {
+    added = added.filter(r => keyOf(r) !== log.key);
+    store.set('cu_added', added);
+  }
+  store.set('cu_logs', logs);
+}
+
+let toastTimer;
+function showToast(log) {
+  const t = document.getElementById('toast');
+  t.innerHTML = `
+    <div class="msg">
+      <div class="t1">✓ ${log.line} · ${log.color} ${gradeText(log.grade)} — ${resultLabel(log.result)}</div>
+      <div class="t2">${BELAY[log.belay]} страховка${log.comment ? ' · с комментарием' : ''}</div>
+      ${log.createdRoute ? '<div class="t2">Вы добавили новую трассу — теперь её увидят другие.</div>' : ''}
+    </div>
+    <button data-act="undo" data-id="${log.id}">Отменить</button>`;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, 6000);
+}
+function hideToast() { document.getElementById('toast').hidden = true; }
+
+// Изменение комментария уже сохранённой записи (из списка тренировок)
+function openComment(id) {
+  const log = logs.find(l => l.id === id);
+  if (!log) return;
+  const s = document.getElementById('sheet');
+  s.innerHTML = `
+    <div class="panel" role="dialog" aria-label="Комментарий">
+      <h2>Комментарий</h2>
+      <div class="rmeta">${log.line} · ${log.color} ${gradeText(log.grade)} — ${resultLabel(log.result)}. Видите только вы.</div>
+      <textarea id="sheetText" class="cmt" placeholder="Например: срываюсь на перехвате">${esc(log.comment)}</textarea>
+      <div class="row">
+        <button class="btn" data-act="closeSheet">Отмена</button>
+        <button class="btn primary" data-act="saveComment" data-id="${id}">Сохранить</button>
+      </div>
+    </div>`;
+  s.hidden = false;
+  document.getElementById('sheetText').focus();
+}
+
+function openLine(n) {
+  if (!Number.isInteger(n) || n < 1 || n > LANES) return;
+  if (routesOn(n).length === 0) go('new', { line: n, draft: { color: null, grade: '' }, moreGrades: false, comment: '' });
+  else go('routes', { line: n });
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b) { if (!e.target.closest('#chartCard')) hideTip(); return; }
+  if (b.disabled) return;
+  const { act } = b.dataset;
+  switch (act) {
+    case 'tab':
+      hideToast();
+      b.dataset.tab === 'session' ? go('session') : go('lines', { query: '' });
+      break;
+    case 'goQuery': openLine(parseInt(state.query, 10)); break;
+    case 'line': openLine(+b.dataset.line); break;
+    case 'toLines':
+    case 'backToRoutes': goBack(); break;
+    case 'route':
+      go('result', { route: allRoutes().find(r => keyOf(r) === b.dataset.key), comment: '' });
+      break;
+    case 'new': go('new', { draft: { color: null, grade: '' }, moreGrades: false, comment: '' }); break;
+    case 'color': state.draft.color = b.dataset.color; haptic('select'); render(true); break;
+    case 'grade': state.draft.grade = b.dataset.grade; haptic('select'); render(true); break;
+    case 'moreGrades': state.moreGrades = !state.moreGrades; render(true); break;
+    case 'belay':
+      state.belay = b.dataset.belay;
+      store.set('cu_belay', state.belay);
+      haptic('select');
+      render(true);
+      break;
+    case 'tag':
+      state.comment = state.comment.trim() ? state.comment.trim() + ', ' + b.dataset.tag : b.dataset.tag;
+      document.getElementById('cmt').value = state.comment;
+      break;
+    case 'save': saveLog(state.route, b.dataset.res, false); break;
+    case 'saveNew': {
+      const d = state.draft;
+      // защита от дублей: цвет на дорожке может быть только один
+      if (routesOn(state.line).some(r => r.color === d.color)) return;
+      saveLog({ line: state.line, color: d.color, grade: d.grade }, b.dataset.res, true);
+      break;
+    }
+    case 'undo': removeLog(b.dataset.id); hideToast(); render(true); break;
+    case 'remove': removeLog(b.dataset.id); render(true); break;
+    case 'comment': openComment(b.dataset.id); break;
+    case 'saveComment': {
+      const log = logs.find(l => l.id === b.dataset.id);
+      if (log) { log.comment = document.getElementById('sheetText').value.trim(); store.set('cu_logs', logs); }
+      document.getElementById('sheet').hidden = true;
+      render(true);
+      break;
+    }
+    case 'closeSheet': document.getElementById('sheet').hidden = true; break;
+    case 'day': showTip(b); break;   // на телефоне данные тренировки показываются по нажатию
+    case 'reset':
+      askConfirm('Удалить все записи и внесённые трассы с этого устройства?', () => {
+        added = []; logs = [];
+        store.set('cu_added', added); store.set('cu_logs', logs);
+        haptic('warning');
+        go('lines', { query: '' });
+      });
+      break;
+  }
+});
+
+// наведение мышью на столбец показывает данные тренировки
+document.addEventListener('mouseover', e => {
+  const bar = e.target.closest('.bar');
+  if (bar) showTip(bar);
+});
+document.addEventListener('mouseout', e => {
+  const from = e.target.closest('#bars');
+  if (from && !from.contains(e.relatedTarget)) hideTip();
+});
+
+document.getElementById('sheet').addEventListener('click', e => {
+  if (e.target.id === 'sheet') e.currentTarget.hidden = true;
+});
+
+document.addEventListener('input', e => {
+  if (e.target.id === 'q') {
+    state.query = e.target.value.replace(/\D/g, '').slice(0, 4);
+    e.target.value = state.query;
+    document.getElementById('lineGrid').innerHTML = lineGrid();
+  }
+  if (e.target.id === 'cmt') state.comment = e.target.value;
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'period') { state.period = e.target.value; render(true); }
+});
+document.addEventListener('keydown', e => {
+  if (e.target.id === 'q' && e.key === 'Enter') openLine(parseInt(state.query, 10));
+});
+
+// Настройка внутри Telegram
+function initTelegram() {
+  document.body.classList.add('tg');
+  tg.ready();                                   // сообщаем Telegram, что приложение загрузилось
+  tg.expand();                                  // открываем на всю высоту
+  if (tg.isVersionAtLeast && tg.isVersionAtLeast('7.7')) tg.disableVerticalSwipes(); // не закрывать свайпом при прокрутке
+  applyTelegramTheme();
+  tg.onEvent('themeChanged', applyTelegramTheme);
+  tg.BackButton.onClick(goBack);
+}
+if (inTelegram) initTelegram();
+
+render();
+</script>
+</body>
+</html>
