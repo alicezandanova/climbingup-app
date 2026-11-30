@@ -19,6 +19,12 @@
     --track: rgba(127, 127, 127, .16);   /* фон переключателей, одинаково читается в светлой и тёмной теме */
     --dark: #1c1c1a;                     /* фон всплывающих плашек и подсказок */
   }
+  /* Вкладка «Записать» — чёрно-белая, в стиле логотипа (в тёмной теме — белые кнопки с тёмным текстом) */
+  body.bw {
+    --accent: var(--ink);
+    --accent-text: var(--card);
+    --accent-soft: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
   /* Внутри Telegram используем его кнопку «Назад», свою прячем */
   body.tg .back { display: none; }
   body.tg h1 { margin-top: 14px; }
@@ -657,6 +663,7 @@ function render(keepScroll = false) {
   // лого показываем только на главном экране записи; в лого уже есть название, поэтому текст рядом не нужен
   document.getElementById('logo').style.display = state.view === 'lines' ? '' : 'none';
   document.querySelector('.brand b').hidden = state.view === 'lines';
+  document.body.classList.toggle('bw', state.view !== 'session');
   if (!keepScroll) window.scrollTo(0, 0);
   // на главном экране сразу ставим курсор в поиск, чтобы можно было печатать номер
   if (state.view === 'lines') document.getElementById('q')?.focus();
