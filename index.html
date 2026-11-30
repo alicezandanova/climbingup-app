@@ -44,6 +44,10 @@
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
   }
   .brand b { display: block; font-size: 17px; }
+  .logo { display: block; margin-top: 2px; }
+  /* В Telegram название уже есть в заголовке окна — своё не дублируем, остаётся только лого */
+  body.tg .brand b { display: none; }
+  body.tg .logo { margin-top: 0; }
   .tabs { display: flex; background: var(--track); border-radius: 12px; padding: 3px; }
   .tabs button {
     border: 0; background: transparent; padding: 8px 12px; border-radius: 9px;
@@ -221,7 +225,22 @@
 <body>
 <div class="app">
   <header>
-    <div class="brand"><b>ClimbingUp</b></div>
+    <div class="brand">
+      <b>ClimbingUp</b>
+      <svg id="logo" class="logo" viewBox="0 0 64 48" width="64" height="48" role="img" aria-label="ClimbingUp: скалолаз лезет на гору">
+        <path d="M30 46 L46 18 L62 46 Z" fill="#bcdccf"/>
+        <path d="M2 46 L24 8 L46 46 Z" fill="#1f6f5c"/>
+        <path d="M24 8 L18.6 17.3 L21.6 15.6 L24 18 L26.8 15.4 L29.4 17.3 Z" fill="#fff"/>
+        <g stroke="var(--ink)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          <path d="M41 19.5 L39.5 28"/>
+          <path d="M40.7 21.5 L36.8 16.5"/>
+          <path d="M40.7 21.5 L44 18.5"/>
+          <path d="M39.5 28 L37.6 33.5"/>
+          <path d="M39.5 28 L42.5 32.5"/>
+        </g>
+        <circle cx="41.6" cy="16.2" r="3.2" fill="#f28c28"/>
+      </svg>
+    </div>
     <nav class="tabs">
       <button data-act="tab" data-tab="log" id="tabLog" class="on">Записать</button>
       <button data-act="tab" data-tab="session" id="tabSession">Тренировки</button>
@@ -647,6 +666,8 @@ function render(keepScroll = false) {
   document.getElementById('view').innerHTML = views[state.view]();
   document.getElementById('tabLog').classList.toggle('on', state.view !== 'session');
   document.getElementById('tabSession').classList.toggle('on', state.view === 'session');
+  // лого показываем только на главном экране записи
+  document.getElementById('logo').style.display = state.view === 'lines' ? '' : 'none';
   if (!keepScroll) window.scrollTo(0, 0);
   // на главном экране сразу ставим курсор в поиск, чтобы можно было печатать номер
   if (state.view === 'lines') document.getElementById('q')?.focus();
