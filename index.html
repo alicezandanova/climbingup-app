@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ClimbingUp — прототип записи трассы</title>
-<!-- Telegram Mini App SDK. Вне Telegram (в обычном браузере) прототип работает и без него. -->
+<title>ClimbingUp</title>
+<!-- Telegram Mini App SDK. Вне Telegram (в обычном браузере) приложение работает и без него. -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   :root {
@@ -228,7 +228,6 @@
     </nav>
   </header>
   <main id="view"></main>
-  <p class="proto">Прототип. Данные хранятся только в этом браузере.</p>
 </div>
 
 <div id="toast" hidden></div>
@@ -358,7 +357,7 @@ const sessions = () => {
   return [...byDay.entries()].sort((a, b) => b[0].localeCompare(a[0]));
 };
 
-// Тестовые пролазы из прошлых версий прототипа (id начинается с «demo») удаляем из истории
+// Тестовые пролазы из прошлых версий приложения (id начинается с «demo») удаляем из истории
 if (logs.some(l => String(l.id).startsWith('demo'))) {
   logs = logs.filter(l => !String(l.id).startsWith('demo'));
   store.set('cu_logs', logs);
@@ -623,7 +622,7 @@ function vSession() {
     <label class="period"><span>Период</span><select id="period">${options}</select></label>
     ${vChart(list)}
     ${blocks}
-    <div class="section">Прототип</div>
+    <div class="section">Данные</div>
     <button class="btn ghost" data-act="reset">Очистить все данные</button>`;
 }
 
