@@ -19,8 +19,8 @@
     --track: rgba(127, 127, 127, .16);   /* фон переключателей, одинаково читается в светлой и тёмной теме */
     --dark: #1c1c1a;                     /* фон всплывающих плашек и подсказок */
   }
-  /* Вкладка «Записать» — чёрно-белая, в стиле логотипа (в тёмной теме — белые кнопки с тёмным текстом) */
-  body.bw {
+  /* Всё приложение чёрно-белое, в стиле логотипа (в тёмной теме — белые кнопки с тёмным текстом) */
+  body {
     --accent: var(--ink);
     --accent-text: var(--card);
     --accent-soft: color-mix(in srgb, var(--ink) 8%, transparent);
@@ -317,8 +317,6 @@ function applyTelegramTheme() {
   set('--ink', p.text_color);
   set('--muted', p.hint_color);
   if (p.hint_color) set('--line', `color-mix(in srgb, ${p.hint_color} 30%, transparent)`);
-  // в тёмной теме фирменный зелёный светлее, иначе он теряется на тёмном фоне
-  set('--accent', tg.colorScheme === 'dark' ? '#3a9a7e' : '#1f6f5c');
   document.body.classList.toggle('dark', tg.colorScheme === 'dark');
   try { tg.setHeaderColor('secondary_bg_color'); tg.setBackgroundColor('secondary_bg_color'); } catch { /* старая версия Telegram */ }
 }
@@ -663,7 +661,6 @@ function render(keepScroll = false) {
   // лого показываем только на главном экране записи; в лого уже есть название, поэтому текст рядом не нужен
   document.getElementById('logo').style.display = state.view === 'lines' ? '' : 'none';
   document.querySelector('.brand b').hidden = state.view === 'lines';
-  document.body.classList.toggle('bw', state.view !== 'session');
   if (!keepScroll) window.scrollTo(0, 0);
   // на главном экране сразу ставим курсор в поиск, чтобы можно было печатать номер
   if (state.view === 'lines') document.getElementById('q')?.focus();
