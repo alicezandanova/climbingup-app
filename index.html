@@ -90,6 +90,26 @@
     background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 14px 16px;
   }
   .gymCard span { color: var(--muted); font-size: 14px; }
+  button.gymCard { width: 100%; text-align: left; position: relative; padding-right: 36px; }
+  button.gymCard::after { content: '›'; position: absolute; right: 16px; top: 50%; transform: translateY(-50%); font-size: 24px; color: var(--muted); }
+  /* Экран «Скалодром»: сводка по категориям и все трассы по дорожкам */
+  .gStats { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+  .gStat { background: var(--card); border-radius: 10px; padding: 6px 10px; font-size: 13px; color: var(--muted); }
+  .gStat b { color: var(--ink); font-size: 15px; margin-right: 4px; }
+  /* Плашки-итоги на вкладке «Тренировки»: крупная цифра, под ней мелкая подпись */
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 14px; }
+  .tile { background: var(--card); border-radius: 14px; padding: 12px 10px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .tile b { font-size: 28px; line-height: 1; font-weight: 800; }
+  .tile span { font-size: 12px; line-height: 1.25; color: var(--muted); }
+  .lane { display: flex; gap: 10px; background: var(--card); border-radius: 10px; padding: 8px 10px; margin-bottom: 4px; }
+  .laneNo { width: 28px; flex: none; font-weight: 800; font-size: 17px; padding-top: 4px; }
+  .laneRoutes { flex: 1; min-width: 0; }
+  .gRoute { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 15px; }
+  .gRoute + .gRoute { border-top: 1px solid var(--line); }
+  .gRoute .sw { width: 13px; height: 13px; }
+  .gRoute .badge { margin-left: 0; }
+  .gRoute .gradeBtn { margin-left: auto; font-weight: 800; font-size: 16px; white-space: nowrap; }
+  .gRoute .gradeBtn.none { font-weight: 400; font-size: 13px; color: var(--muted); }
   .dots { display: flex; gap: 3px; min-height: 9px; }
   .dot, .sw { border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(0,0,0,.18); flex: none; }
   .dot { width: 9px; height: 9px; }
@@ -304,7 +324,7 @@ const MAIN_GRADES = GRADES.filter(g => parseInt(g) <= 6);
 const isSent = r => r !== 'fail';                       // старые записи «flash»/«redpoint» тоже считаются пролазом
 const resultLabel = r => isSent(r) ? 'Пролаз' : 'Не пролаз';
 const BELAY = { top: 'верхняя', lead: 'нижняя' };
-const QUICK_TAGS = ['сложный старт', 'срываюсь на ключе', 'на рост', 'категория завышена', 'категория занижена', 'кайфовая'];
+const QUICK_TAGS = ['с зависом', 'кайфовая', 'первый раз', 'лапки'];
 
 // Хранилище: localStorage, а если браузер его запрещает — память до перезагрузки страницы
 const memory = {};
@@ -496,7 +516,41 @@ function vLines() {
     </div>
     ${pastNote(true)}
     <div id="lineGrid" class="grid">${lineGrid()}</div>
-    <div class="gymCard"><b>Скалодром «Арена»</b><span>Трассы: трудность</span></div>`;
+    <button class="gymCard" data-act="gym"><b>Скалодром «Арена»</b><span>Трассы: трудность · ${allRoutes().length} ${plural(allRoutes().length, 'трасса', 'трассы', 'трасс')}</span></button>`;
+}
+
+// ---------- Скалодром: все трассы и их категории ----------
+const gradeGroup = g => g ? g.replace('+', '') : '';   // 5b+ считаем вместе с 5b
+function vGym() {
+  const routes = allRoutes().slice().sort((a, b) => a.line - b.line || a.color.localeCompare(b.color, 'ru'));
+  const lanes = [...new Set(routes.map(r => r.line))];
+  // сколько трасс каждой категории (плюсы вместе с основной категорией)
+  const byGrade = new Map();
+  for (const r of routes) { const g = gradeGroup(r.grade); byGrade.set(g, (byGrade.get(g) || 0) + 1); }
+  const order = g => g === '' ? 99 : GRADES.indexOf(g);
+  const stats = [...byGrade.entries()].sort((a, b) => order(a[0]) - order(b[0]))
+    .map(([g, n]) => `<span class="gStat"><b>${n}</b>${g || 'без категории'}</span>`).join('');
+  const sentKeys = new Set(logs.filter(l => isSent(l.result)).map(l => l.key));
+  const rows = lanes.map(n => `
+    <div class="lane">
+      <div class="laneNo">${n}</div>
+      <div class="laneRoutes">${routes.filter(r => r.line === n).map(r => `
+        <div class="gRoute">
+          ${sw(r.color)}<span>${r.color}</span>
+          ${sentKeys.has(keyOf(r)) ? '<span class="badge ok">✓</span>' : ''}
+          <button class="gradeBtn ${r.grade ? '' : 'none'}" data-act="gradeSheet" data-key="${esc(keyOf(r))}" title="Изменить категорию">${gradeText(r.grade)}<small>✎</small></button>
+        </div>`).join('')}
+      </div>
+    </div>`).join('');
+  return `
+    <button class="back" data-act="toLines">← Назад</button>
+    <h1>Скалодром «Арена»</h1>
+    <p class="rmeta">Трассы на трудность: ${routes.length} на ${lanes.length} ${plural(lanes.length, 'дорожке', 'дорожках', 'дорожках')} из ${LANES}. ✓ — вы её пролезли.</p>
+    <div class="section">По категориям</div>
+    <div class="gStats">${stats}</div>
+    <div class="section">Трассы по дорожкам</div>
+    ${rows}
+    <p class="hint">Нажмите на категорию, чтобы исправить её. Пока исправление видно только на вашем устройстве.</p>`;
 }
 
 // Подсказки появляются только когда в поиске что-то введено
@@ -691,6 +745,13 @@ function hideTip() {
 }
 
 // ---------- Тренировки ----------
+// Самая высокая категория среди трасс с пролазом (за всё время); трассы без категории не учитываются
+function maxSent() {
+  let best = -1;
+  for (const l of logs) if (isSent(l.result) && l.grade) best = Math.max(best, GRADES.indexOf(l.grade));
+  return best >= 0 ? GRADES[best] : '';
+}
+
 function vSession() {
   const todayK = dayKey(Date.now());
   const list = sessionsInPeriod();
@@ -709,8 +770,17 @@ function vSession() {
         <button class="linkBtn addDay" data-act="addToDay" data-day="${k}">+ Добавить трассу в этот день</button>
       </div>`;
   }).join('');
+  // сколько тренировок (дней с записями) всего и в текущем месяце
+  const all = sessions();
+  const inMonth = all.filter(([k]) => k.startsWith(monthKey(Date.now()))).length;
+  const monthIn = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'][new Date().getMonth()];
   return `
     <h1>Тренировки</h1>
+    <div class="tiles">
+      <div class="tile"><b>${all.length}</b><span>${plural(all.length, 'тренировка', 'тренировки', 'тренировок')} за всё время</span></div>
+      <div class="tile"><b>${inMonth}</b><span>${plural(inMonth, 'тренировка', 'тренировки', 'тренировок')} в ${monthIn}</span></div>
+      <div class="tile"><b>${maxSent() || '—'}</b><span>макс. категория пролаза</span></div>
+    </div>
     <label class="period"><span>Период</span><select id="period">${options}</select></label>
     <button class="linkBtn" data-act="pastTraining">+ Внести тренировку</button>
     ${vChart(list)}
@@ -736,7 +806,7 @@ function logItem(l) {
 
 // ---------- Отрисовка ----------
 function render(keepScroll = false) {
-  const views = { lines: vLines, routes: vRoutes, result: vResult, new: vNew, session: vSession };
+  const views = { lines: vLines, routes: vRoutes, result: vResult, new: vNew, session: vSession, gym: vGym };
   document.getElementById('view').innerHTML = views[state.view]();
   document.getElementById('tabLog').classList.toggle('on', state.view !== 'session');
   document.getElementById('tabSession').classList.toggle('on', state.view === 'session');
@@ -744,7 +814,7 @@ function render(keepScroll = false) {
   // на главном экране сразу ставим курсор в поиск, чтобы можно было печатать номер
   if (state.view === 'lines') document.getElementById('q')?.focus();
   // кнопка «Назад» Telegram видна только там, где есть куда возвращаться
-  if (inTelegram) ['routes', 'result', 'new'].includes(state.view) ? tg.BackButton.show() : tg.BackButton.hide();
+  if (inTelegram) ['routes', 'result', 'new', 'gym'].includes(state.view) ? tg.BackButton.show() : tg.BackButton.hide();
 }
 
 function go(view, patch = {}) { Object.assign(state, patch, { view }); render(); }
@@ -752,7 +822,7 @@ function go(view, patch = {}) { Object.assign(state, patch, { view }); render();
 // Шаг назад: трасса → дорожка → поиск
 function goBack() {
   hideToast();
-  if (state.view === 'routes') go('lines', { query: '' });
+  if (state.view === 'routes' || state.view === 'gym') go('lines', { query: '' });
   else if (state.view === 'result' || state.view === 'new') {
     routesOn(state.line).length ? go('routes') : go('lines', { query: '' });
   }
@@ -935,9 +1005,8 @@ function moveDay(from, to) {
   haptic('success');
 }
 
-function openGradeSheet() {
-  const r = state.route;
-  const chip = g => `<button class="chip ${(r.grade || '') === g ? 'on' : ''}" data-act="setGrade" data-grade="${g}">${g || 'без категории'}</button>`;
+function openGradeSheet(r) {
+  const chip = g => `<button class="chip ${(r.grade || '') === g ? 'on' : ''}" data-act="setGrade" data-key="${esc(keyOf(r))}" data-grade="${g}">${g || 'без категории'}</button>`;
   openSheet(`
     <h2>Категория трассы</h2>
     <div class="rmeta">Дорожка ${r.line} · ${r.color}. Изменится во всех ваших записях этой трассы.</div>
@@ -1035,10 +1104,14 @@ document.addEventListener('click', e => {
       closeSheet(); render(true); scrollToDay(to);
       break;
     }
-    case 'gradeSheet': openGradeSheet(); break;
+    case 'gym': go('gym'); break;
+    // категорию правят с экрана «Как прошло?» (текущая трасса) или со списка трасс скалодрома (data-key)
+    case 'gradeSheet':
+      openGradeSheet(b.dataset.key ? allRoutes().find(r => keyOf(r) === b.dataset.key) : state.route);
+      break;
     case 'setGrade': {
-      setGrade(keyOf(state.route), b.dataset.grade);
-      state.route = { ...state.route, grade: b.dataset.grade };
+      setGrade(b.dataset.key, b.dataset.grade);
+      if (state.route && keyOf(state.route) === b.dataset.key) state.route = { ...state.route, grade: b.dataset.grade };
       haptic('select'); closeSheet(); render(true);
       break;
     }
