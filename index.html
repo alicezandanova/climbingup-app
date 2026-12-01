@@ -406,7 +406,10 @@ function historyLogs(date, items) {
   // 45 жёлтая из тренировки 19.10 — дописываем тем, у кого эта тренировка загрузилась раньше, когда в зале считалось 43 дорожки
   if (!store.get('cu_patch_45', false)) {
     const id = 'hist-2026-10-19-8';
-    if (!logs.some(l => l.id === id)) logs.push(...historyLogs('2026-10-19', HISTORY[0][1]).filter(l => l.id === id));
+    const day = HISTORY.find(([date]) => date === '2026-10-19');   // в публичной копии истории нет
+    if (day && loaded.has('2026-10-19') && !logs.some(l => l.id === id)) {
+      logs.push(...historyLogs(day[0], day[1]).filter(l => l.id === id));
+    }
     store.set('cu_patch_45', true);
   }
   store.set('cu_logs', logs);
