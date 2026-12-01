@@ -176,7 +176,15 @@
     font-size: 13px; line-height: 1.45; box-shadow: 0 6px 18px rgba(0,0,0,.2);
   }
   .tip .muted { color: #c9c8c2; }
-  .session { margin-top: 22px; }
+  .session { margin-top: 22px; scroll-margin-top: 70px; border-radius: 12px; transition: background-color .4s; }
+  .session.flash { background: var(--accent-soft); }
+  .shead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .shead .linkBtn { font-size: 13px; white-space: nowrap; }
+  .chip .sw { display: inline-block; width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+  .eLine { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 14px; color: var(--muted); }
+  .eLine input { width: 80px; }
+  .gradeBtn { border: 0; background: none; padding: 0; }
+  .gradeBtn small { font-size: 13px; color: var(--muted); font-weight: 500; margin-left: 4px; }
   .session h2 { font-size: 16px; margin: 0 0 4px; }
   .session h2::first-letter { text-transform: uppercase; }
   .total { color: var(--muted); margin-bottom: 10px; }
@@ -197,14 +205,12 @@
   }
   .log .del { font-size: 16px; margin-top: -1px; }
   .addDay { margin-top: 4px; }
-  /* Дата тренировки: по умолчанию сегодня, можно выбрать прошлый день */
-  .dateRow { display: flex; align-items: center; gap: 10px; margin: -4px 0 14px; font-size: 14px; color: var(--muted); }
   .dateInput {
     font-size: 15px; padding: 8px 10px; border-radius: 12px;
     border: 1.5px solid var(--line); background: var(--card); color: var(--ink);
   }
-  .dateRow.past .dateInput { border-color: var(--ink); font-weight: 600; }
-  .pastNote { background: var(--accent-soft); border-radius: 10px; padding: 8px 12px; font-size: 14px; margin: 0 0 12px; }
+  .pastNote { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--accent-soft); border-radius: 10px; padding: 8px 12px; font-size: 14px; margin: 0 0 12px; }
+  .pastNote .btn { padding: 6px 12px; font-size: 14px; }
   .linkBtn { border: 0; background: none; color: var(--accent); padding: 4px 0; font-size: 14px; font-weight: 600; }
   .del { border: 0; background: none; color: var(--muted); font-size: 20px; padding: 0 4px; line-height: 1; }
   .badge { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--bg); color: var(--muted); margin-left: 4px; vertical-align: 1px; }
@@ -357,7 +363,7 @@ let logs  = store.get('cu_logs', []);    // записи пролазов
 }
 
 const keyOf = r => r.line + '|' + r.color;
-const allRoutes = () => [...SEED, ...added];
+const allRoutes = () => [...SEED, ...added].map(r => keyOf(r) in gradeFix ? { ...r, grade: gradeFix[keyOf(r)] } : r);
 const routesOn = line => allRoutes().filter(r => r.line === line);
 const allLines = () => Array.from({ length: LANES }, (_, i) => i + 1);
 const logsOf = k => logs.filter(l => l.key === k);
@@ -435,7 +441,7 @@ const state = {
   route: null,
   draft: { color: null, grade: '' },
   moreGrades: false,
-  belay: store.get('cu_belay', 'top'),  // последняя выбранная страховка запоминается
+  belay: 'top',                         // при открытии трассы ставится чаще выбираемая страховка
   comment: '',                          // комментарий вписывается при выборе трассы
   period: monthKey(Date.now()),         // фильтр тренировок: по умолчанию текущий месяц
   logDate: null,                        // день, в который записываем пролазы; null — сегодня
@@ -443,8 +449,9 @@ const state = {
 
 // ---------- Запись в прошлую тренировку ----------
 const todayKey = () => dayKey(Date.now());
-const targetDay = () => state.logDate && state.logDate < todayKey() ? state.logDate : todayKey();
+const targetDay = () => state.logDate && state.logDate <= todayKey() ? state.logDate : todayKey();
 const isPast = () => targetDay() !== todayKey();
+const pickedDay = () => !!state.logDate;   // день выбран во вкладке «Тренировки»
 const dayLabel = k => {
   const [y, m, d] = k.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\s*г\.?$/, '');
@@ -457,7 +464,27 @@ function tsFor(k, exceptId) {
   const end = new Date(y, m - 1, d, 23, 59).getTime();
   return same.length ? Math.min(Math.max(...same) + 60000, end) : new Date(y, m - 1, d, 19, 0).getTime();
 }
-const pastNote = () => isPast() ? `<div class="pastNote">Запись в тренировку <b>${dayLabel(targetDay())}</b></div>` : '';
+// Плашка «Запись в тренировку …» — когда трассы вносятся в выбранный день; на главном экране с кнопкой «Готово»
+const pastNote = (withDone = false) => pickedDay()
+  ? `<div class="pastNote"><span>Запись в тренировку <b>${dayLabel(targetDay())}</b></span>${withDone ? '<button class="btn primary" data-act="doneDay">Готово</button>' : ''}</div>`
+  : '';
+
+// Страховка по умолчанию — та, которую скалолаз выбирает чаще; при равенстве — последняя выбранная
+function preferredBelay() {
+  let top = 0, lead = 0;
+  for (const l of logs) { if (l.belay === 'top') top++; else if (l.belay === 'lead') lead++; }
+  return top === lead ? store.get('cu_belay', 'top') : top > lead ? 'top' : 'lead';
+}
+
+// Исправленные категории трасс из базы зала (ключ трассы → категория)
+let gradeFix = store.get('cu_grades', {});
+function setGrade(key, grade) {
+  const own = added.find(r => keyOf(r) === key);
+  if (own) { own.grade = grade; store.set('cu_added', added); }
+  else { gradeFix[key] = grade; store.set('cu_grades', gradeFix); }
+  logs.forEach(l => { if (l.key === key) l.grade = grade; });
+  store.set('cu_logs', logs);
+}
 
 // ---------- Экран «Записать»: поиск дорожки ----------
 function vLines() {
@@ -467,11 +494,7 @@ function vLines() {
              placeholder="Введите номер дорожки" value="${esc(state.query)}" aria-label="Номер дорожки">
       <button class="btn primary" data-act="goQuery" aria-label="Открыть дорожку">→</button>
     </div>
-    <div class="dateRow ${isPast() ? 'past' : ''}">
-      <span>Тренировка</span>
-      <input type="date" id="logDate" class="dateInput" value="${targetDay()}" max="${todayKey()}" aria-label="Дата тренировки">
-      ${isPast() ? '<button class="linkBtn" data-act="toToday">← на сегодня</button>' : '<span>сегодня</span>'}
-    </div>
+    ${pastNote(true)}
     <div id="lineGrid" class="grid">${lineGrid()}</div>
     <div class="gymCard"><b>Скалодром «Арена»</b><span>Трассы: трудность</span></div>`;
 }
@@ -550,7 +573,7 @@ function vResult() {
     <div class="routeCard">
       ${sw(r.color)}
       <span class="rname">Дорожка ${r.line} · ${r.color}</span>
-      <span class="grade ${r.grade ? '' : 'none'}">${gradeText(r.grade)}</span>
+      <button class="grade gradeBtn ${r.grade ? '' : 'none'}" data-act="gradeSheet" title="Изменить категорию">${gradeText(r.grade)}<small>✎</small></button>
     </div>
     ${belayAndComment()}
     ${resultButtons('save', false)}
@@ -677,7 +700,10 @@ function vSession() {
     const date = new Date(l[0].ts).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
     return `
       <div class="session" id="day-${k}">
-        <h2>${k === todayK ? 'Сегодня · ' : ''}${date}</h2>
+        <div class="shead">
+          <h2>${k === todayK ? 'Сегодня · ' : ''}${date}</h2>
+          <button class="linkBtn" data-act="dayDate" data-day="${k}">Изменить дату</button>
+        </div>
         <div class="total">Записано трасс: <b>${l.length}</b></div>
         <div class="list">${l.slice().reverse().map(logItem).join('')}</div>
         <button class="linkBtn addDay" data-act="addToDay" data-day="${k}">+ Добавить трассу в этот день</button>
@@ -686,7 +712,7 @@ function vSession() {
   return `
     <h1>Тренировки</h1>
     <label class="period"><span>Период</span><select id="period">${options}</select></label>
-    <button class="linkBtn" data-act="pastTraining">+ Внести тренировку за прошлый день</button>
+    <button class="linkBtn" data-act="pastTraining">+ Внести тренировку</button>
     ${vChart(list)}
     ${blocks}
     <div class="section">Данные</div>
@@ -783,23 +809,41 @@ let editDraft = null;
 function openEdit(id) {
   const log = logs.find(l => l.id === id);
   if (!log) return;
-  editDraft = { id, result: isSent(log.result) ? 'sent' : 'fail', belay: BELAY[log.belay] ? log.belay : '', date: dayKey(log.ts), comment: log.comment || '' };
+  editDraft = {
+    id, line: log.line, color: log.color, grade: log.grade || '',
+    result: isSent(log.result) ? 'sent' : 'fail', belay: BELAY[log.belay] ? log.belay : '', date: dayKey(log.ts), comment: log.comment || '',
+  };
   renderEdit();
   document.getElementById('sheet').hidden = false;
 }
 // перед перерисовкой окна забираем то, что уже введено в поля
 function syncEdit() {
-  const t = document.getElementById('sheetText'), d = document.getElementById('eDate');
+  const t = document.getElementById('sheetText'), d = document.getElementById('eDate'), g = document.getElementById('eGrade');
   if (t) editDraft.comment = t.value;
   if (d && d.value) editDraft.date = d.value;
+  if (g) editDraft.grade = g.value;
 }
+// трассы выбранной дорожки — чипсы в окне правки
+function eRoutesHtml() {
+  const rs = routesOn(editDraft.line);
+  if (!rs.length) return `<p class="hint">${editDraft.line >= 1 && editDraft.line <= LANES ? 'На этой дорожке нет трасс.' : `Дорожки 1–${LANES}.`}</p>`;
+  return `<div class="chips">${rs.map(r =>
+    `<button class="chip ${r.color === editDraft.color ? 'on' : ''}" data-act="eRoute" data-color="${r.color}">${sw(r.color)}${r.color}</button>`).join('')}</div>`;
+}
+const gradeOptions = cur => `<option value="" ${cur === '' ? 'selected' : ''}>без категории</option>` +
+  GRADES.map(g => `<option ${g === cur ? 'selected' : ''}>${g}</option>`).join('');
 function renderEdit() {
-  const log = logs.find(l => l.id === editDraft.id);
   const d = editDraft;
   const seg = (act, v, label, cur) => `<button class="segBtn ${cur === v ? 'on' : ''}" data-act="${act}" data-v="${v}">${label}</button>`;
   document.getElementById('sheet').innerHTML = `
     <div class="panel" role="dialog" aria-label="Изменить запись">
-      <h2>${sw(log.color)} ${log.line} · ${log.color} <span class="lgrade">${gradeText(log.grade)}</span></h2>
+      <h2>Изменить запись</h2>
+      <div class="section">Трасса</div>
+      <label class="eLine">Дорожка <input id="eLine" class="dateInput" type="number" inputmode="numeric" min="1" max="${LANES}" value="${d.line}"></label>
+      <div id="eRoutes">${eRoutesHtml()}</div>
+      <div class="section">Категория трассы</div>
+      <select id="eGrade" class="dateInput" ${d.color ? '' : 'disabled'}>${gradeOptions(d.grade)}</select>
+      <p class="hint">Категория меняется у трассы во всех ваших записях.</p>
       <div class="section">Результат</div>
       <div class="seg">${seg('eRes', 'sent', 'Пролаз', d.result)}${seg('eRes', 'fail', 'Не пролаз', d.result)}</div>
       <div class="section">Страховка</div>
@@ -810,7 +854,7 @@ function renderEdit() {
       <textarea id="sheetText" class="cmt" style="margin-top:0" placeholder="Например: срываюсь на перехвате">${esc(d.comment)}</textarea>
       <div class="row">
         <button class="btn" data-act="closeSheet">Отмена</button>
-        <button class="btn primary" data-act="saveEdit">Сохранить</button>
+        <button class="btn primary" data-act="saveEdit" ${d.color ? '' : 'disabled'}>Сохранить</button>
       </div>
     </div>`;
 }
@@ -819,6 +863,18 @@ function saveEdit() {
   const log = logs.find(l => l.id === editDraft.id);
   if (!log) return;
   const d = editDraft;
+  const route = routesOn(d.line).find(r => r.color === d.color);
+  if (!route) return;
+  const oldKey = log.key, newKey = keyOf(route);
+  if (newKey !== oldKey) {
+    // трасса, которую создала эта запись, без других записей больше не нужна
+    if (log.createdRoute) {
+      log.createdRoute = false;
+      if (!logs.some(l => l.key === oldKey && l.id !== log.id)) { added = added.filter(r => keyOf(r) !== oldKey); store.set('cu_added', added); }
+    }
+    Object.assign(log, { key: newKey, line: route.line, color: route.color, grade: route.grade });
+  }
+  if (d.grade !== (route.grade || '')) setGrade(newKey, d.grade);
   log.result = d.result;
   log.belay = d.belay || null;
   log.comment = d.comment.trim();
@@ -834,9 +890,73 @@ function saveEdit() {
   render(true);
 }
 
+// ---------- Окна: дата новой тренировки, дата тренировки, категория трассы ----------
+function openSheet(html) {
+  const s = document.getElementById('sheet');
+  s.innerHTML = `<div class="panel" role="dialog">${html}</div>`;
+  s.hidden = false;
+}
+const closeSheet = () => { document.getElementById('sheet').hidden = true; };
+
+function openPastTraining() {
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  openSheet(`
+    <h2>Внести тренировку</h2>
+    <div class="section">Дата тренировки</div>
+    <input type="date" id="pDate" class="dateInput" value="${dayKey(y.getTime())}" max="${todayKey()}">
+    <p class="hint">Дальше выберите трассы — они запишутся в этот день.</p>
+    <div class="row">
+      <button class="btn" data-act="closeSheet">Отмена</button>
+      <button class="btn primary" data-act="pickRoutes">Выбрать трассы</button>
+    </div>`);
+}
+
+function openDayDate(k) {
+  openSheet(`
+    <h2>Дата тренировки</h2>
+    <div class="rmeta">Все трассы этой тренировки перенесутся на новую дату.</div>
+    <div class="section">Новая дата</div>
+    <input type="date" id="dDate" class="dateInput" value="${k}" max="${todayKey()}">
+    <div class="row">
+      <button class="btn" data-act="closeSheet">Отмена</button>
+      <button class="btn primary" data-act="saveDayDate" data-day="${k}">Сохранить</button>
+    </div>`);
+}
+function moveDay(from, to) {
+  if (!to || to === from || to > todayKey()) return;
+  const [y, m, d] = to.split('-').map(Number);
+  logs.forEach(l => {
+    if (dayKey(l.ts) !== from) return;
+    const t = new Date(l.ts);
+    l.ts = new Date(y, m - 1, d, t.getHours(), t.getMinutes(), t.getSeconds()).getTime();
+  });
+  store.set('cu_logs', logs);
+  if (state.period !== 'all') state.period = to.slice(0, 7);
+  haptic('success');
+}
+
+function openGradeSheet() {
+  const r = state.route;
+  const chip = g => `<button class="chip ${(r.grade || '') === g ? 'on' : ''}" data-act="setGrade" data-grade="${g}">${g || 'без категории'}</button>`;
+  openSheet(`
+    <h2>Категория трассы</h2>
+    <div class="rmeta">Дорожка ${r.line} · ${r.color}. Изменится во всех ваших записях этой трассы.</div>
+    <div class="chips" style="margin-top:12px">${chip('')}${GRADES.map(chip).join('')}</div>
+    <div class="row"><button class="btn" data-act="closeSheet">Отмена</button></div>`);
+}
+
+// Нажатие на столбец графика — прокрутка к тренировке этого дня
+function scrollToDay(k) {
+  const el = document.getElementById('day-' + k);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 1200);
+}
+
 function openLine(n) {
   if (!Number.isInteger(n) || n < 1 || n > LANES) return;
-  if (routesOn(n).length === 0) go('new', { line: n, draft: { color: null, grade: '' }, moreGrades: false, comment: '' });
+  if (routesOn(n).length === 0) go('new', { line: n, draft: { color: null, grade: '' }, moreGrades: false, comment: '', belay: preferredBelay() });
   else go('routes', { line: n });
 }
 
@@ -849,16 +969,16 @@ document.addEventListener('click', e => {
     case 'tab':
       hideToast();
       // вкладка «Записать» всегда открывается на сегодняшней тренировке
-      b.dataset.tab === 'session' ? go('session') : go('lines', { query: '', logDate: null });
+      b.dataset.tab === 'session' ? go('session', { logDate: null }) : go('lines', { query: '', logDate: null });
       break;
     case 'goQuery': openLine(parseInt(state.query, 10)); break;
     case 'line': openLine(+b.dataset.line); break;
     case 'toLines':
     case 'backToRoutes': goBack(); break;
     case 'route':
-      go('result', { route: allRoutes().find(r => keyOf(r) === b.dataset.key), comment: '' });
+      go('result', { route: allRoutes().find(r => keyOf(r) === b.dataset.key), comment: '', belay: preferredBelay() });
       break;
-    case 'new': go('new', { draft: { color: null, grade: '' }, moreGrades: false, comment: '' }); break;
+    case 'new': go('new', { draft: { color: null, grade: '' }, moreGrades: false, comment: '', belay: preferredBelay() }); break;
     case 'color': state.draft.color = b.dataset.color; haptic('select'); render(true); break;
     case 'grade': state.draft.grade = b.dataset.grade; haptic('select'); render(true); break;
     case 'moreGrades': state.moreGrades = !state.moreGrades; render(true); break;
@@ -886,16 +1006,44 @@ document.addEventListener('click', e => {
     case 'eRes': syncEdit(); editDraft.result = b.dataset.v; haptic('select'); renderEdit(); break;
     case 'eBelay': syncEdit(); editDraft.belay = b.dataset.v; haptic('select'); renderEdit(); break;
     case 'saveEdit': saveEdit(); break;
-    case 'toToday': state.logDate = null; render(true); break;
+    case 'eRoute': {
+      syncEdit();
+      const r = routesOn(editDraft.line).find(x => x.color === b.dataset.color);
+      Object.assign(editDraft, { color: r.color, grade: r.grade || '' });
+      haptic('select'); renderEdit(); break;
+    }
     case 'addToDay': go('lines', { query: '', logDate: b.dataset.day }); break;
-    case 'pastTraining': {
-      // по умолчанию предлагаем вчера; дату можно сменить в поле «Тренировка»
-      const y = new Date(); y.setDate(y.getDate() - 1);
-      go('lines', { query: '', logDate: dayKey(y.getTime()) });
+    case 'pastTraining': openPastTraining(); break;
+    case 'pickRoutes': {
+      const v = document.getElementById('pDate').value;
+      if (!v || v > todayKey()) return;
+      closeSheet();
+      go('lines', { query: '', logDate: v });
+      break;
+    }
+    case 'doneDay': {
+      const k = targetDay();
+      hideToast();
+      go('session', { logDate: null, period: state.period === 'all' ? 'all' : k.slice(0, 7) });
+      scrollToDay(k);
+      break;
+    }
+    case 'dayDate': openDayDate(b.dataset.day); break;
+    case 'saveDayDate': {
+      const to = document.getElementById('dDate').value;
+      moveDay(b.dataset.day, to);
+      closeSheet(); render(true); scrollToDay(to);
+      break;
+    }
+    case 'gradeSheet': openGradeSheet(); break;
+    case 'setGrade': {
+      setGrade(keyOf(state.route), b.dataset.grade);
+      state.route = { ...state.route, grade: b.dataset.grade };
+      haptic('select'); closeSheet(); render(true);
       break;
     }
     case 'closeSheet': document.getElementById('sheet').hidden = true; break;
-    case 'day': showTip(b); break;   // на телефоне данные тренировки показываются по нажатию
+    case 'day': hideTip(); scrollToDay(b.dataset.day); break;   // нажатие на столбец — сразу к трассам этого дня
     case 'reset':
       askConfirm('Удалить все записи и внесённые трассы с этого устройства?', () => {
         added = []; logs = [];
@@ -928,14 +1076,17 @@ document.addEventListener('input', e => {
     document.getElementById('lineGrid').innerHTML = lineGrid();
   }
   if (e.target.id === 'cmt') state.comment = e.target.value;
+  // правка записи: сменили номер дорожки — показываем её трассы, выбор цвета сбрасываем
+  if (e.target.id === 'eLine' && editDraft) {
+    editDraft.line = parseInt(e.target.value, 10) || 0;
+    editDraft.color = null;
+    document.getElementById('eRoutes').innerHTML = eRoutesHtml();
+    document.getElementById('eGrade').disabled = true;
+    document.querySelector('[data-act=saveEdit]').disabled = true;
+  }
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'period') { state.period = e.target.value; render(true); }
-  if (e.target.id === 'logDate') {
-    const v = e.target.value;
-    state.logDate = v && v < todayKey() ? v : null;   // будущие даты не принимаем
-    render(true);
-  }
 });
 document.addEventListener('keydown', e => {
   if (e.target.id === 'q' && e.key === 'Enter') openLine(parseInt(state.query, 10));
